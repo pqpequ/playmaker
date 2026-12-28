@@ -421,3 +421,8 @@ export interface InsightsResponse {
 #### `GET /api/insights`
 - **Purpose:** Powers the Sales Director Monday-Morning View (`/insights`).
 - **Response:** `200 OK` → `InsightsResponse` (urgent games, team/rep book health, Unassigned CRM Pool stats + top 15 preview, Whitespace Buyers stats + top 15 preview, and recovery/campaign signals).
+
+#### `GET /api/call-outcomes` & `POST /api/call-outcomes`
+- **Purpose:** Persists and retrieves rep outreach dispositions (`app.call_outcomes`, isolated from nightly ETL reloads via deterministic `fan_id`).
+- **`GET /api/call-outcomes?fanId=...&gameId=...`:** Returns `{ outcomes: CallOutcomeRecord[] }` ordered by `created_at DESC` (at least one of `fanId` or `gameId` required).
+- **`POST /api/call-outcomes`:** Body `CreateCallOutcomeRequest` (`fanId`, `gameId`, optional `repId`, `status` in `called | voicemail | interested | booked | not_interested | snooze`, optional `notes`, optional `snoozeUntil`). Returns `201 Created` → `{ outcome: CallOutcomeRecord }`.

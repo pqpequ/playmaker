@@ -101,6 +101,40 @@ export interface ScoreBreakdown {
   total: number; // 0..100
 }
 
+export type CallOutcomeStatus =
+  | "called"
+  | "voicemail"
+  | "interested"
+  | "booked"
+  | "not_interested"
+  | "snooze";
+
+export interface CallOutcomeRecord {
+  outcomeId: string;
+  fanId: string;
+  gameId: string;
+  repId: string | null;
+  repName: string | null;
+  status: CallOutcomeStatus;
+  notes: string | null;
+  snoozeUntil: string | null; // YYYY-MM-DD
+  createdAt: string; // ISO-8601 UTC
+  updatedAt: string; // ISO-8601 UTC
+}
+
+export interface CallOutcomesResponse {
+  outcomes: CallOutcomeRecord[];
+}
+
+export interface CreateCallOutcomeRequest {
+  fanId: string;
+  gameId: string;
+  repId?: string | null;
+  status: CallOutcomeStatus;
+  notes?: string | null;
+  snoozeUntil?: string | null; // YYYY-MM-DD
+}
+
 export interface CallListItem {
   fanId: string;
   fullName: string | null;
@@ -129,6 +163,7 @@ export interface CallListItem {
   lastEmailClickAt: string | null;
   lastClickedCampaignName: string | null;
   emailClicks30d: number;
+  latestOutcome?: CallOutcomeRecord | null;
 }
 
 export interface CallListChipCounts {
@@ -222,6 +257,7 @@ export interface FanDetailResponse {
   } | null;
   holdings: FanHoldingRow[]; // ordered by gameDate DESC
   recentEmailEvents: FanEmailEventRow[]; // latest 25 events ordered by eventAt DESC
+  callOutcomes?: CallOutcomeRecord[]; // ordered by createdAt DESC
 }
 
 // --- Milestone 2 (Expansion) ---
