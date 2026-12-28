@@ -10,11 +10,13 @@ import type {
   FilterChip,
   GameSummary,
   GamesResponse,
+  InsightsResponse,
   RepSummary,
   RepsResponse,
 } from "@/types/api";
 import { Header } from "@/components/Header";
 import { GameSelector } from "@/components/GameSelector";
+import { ManagerFanBasePanel } from "@/components/ManagerFanBasePanel";
 import { CallListTable } from "@/components/CallListTable";
 import { FanDetailDrawer } from "@/components/FanDetailDrawer";
 
@@ -91,6 +93,12 @@ function CallListWorkspace() {
   const [callListLoading, setCallListLoading] = useState(true);
   const [callListError, setCallListError] = useState<string | null>(null);
   const [callListNonce, setCallListNonce] = useState(0);
+
+  // Manager fan-base overview state (cached once loaded in session)
+  const [insights, setInsights] = useState<InsightsResponse | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [insightsNonce, setInsightsNonce] = useState(0);
 
   // Fan Detail Drawer state
   const [selectedFanId, setSelectedFanId] = useState<string | null>(null);
@@ -256,6 +264,32 @@ function CallListWorkspace() {
     callListNonce,
   ]);
 
+  // Fetch manager fan-base overview when in All Reps (Manager View), cached for session
+  useEffect(() => {
+    if (!repHydrated || selectedRepId !== "ALL" || insights !== null) return;
+
+    const controller = new AbortController();
+    setInsightsLoading(true);
+    setInsightsError(null);
+
+    fetchJson<InsightsResponse>("/api/insights", controller.signal)
+      .then((res) => {
+        setInsights(res);
+        setInsightsLoading(false);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setInsightsError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load fan-base overview."
+        );
+        setInsightsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [repHydrated, selectedRepId, insights, insightsNonce]);
+
   const handleSelectRep = useCallback((repId: string) => {
     setSelectedRepId(repId);
     setPageOffset(0);
@@ -327,22 +361,33 @@ function CallListWorkspace() {
             </button>
           </div>
         ) : (
-          <CallListTable
-            data={callList}
-            selectedGame={selectedGame}
-            loading={bootstrapLoading || callListLoading}
-            error={callListError}
-            onRetry={() => setCallListNonce((n) => n + 1)}
-            activeChip={activeChip}
-            onChipChange={handleChipChange}
-            search={searchInput}
-            onSearchChange={setSearchInput}
-            onSelectFan={setSelectedFanId}
-            selectedFanId={selectedFanId}
-            pageOffset={pageOffset}
-            pageLimit={PAGE_LIMIT}
-            onPageChange={setPageOffset}
-          />
+          <>
+            {repHydrated && selectedRepId === "ALL" && (
+              <ManagerFanBasePanel
+                data={insights}
+                loading={insightsLoading}
+                error={insightsError}
+                onRetry={() => setInsightsNonce((n) => n + 1)}
+                onSelectFan={setSelectedFanId}
+              />
+            )}
+            <CallListTable
+              data={callList}
+              selectedGame={selectedGame}
+              loading={bootstrapLoading || callListLoading}
+              error={callListError}
+              onRetry={() => setCallListNonce((n) => n + 1)}
+              activeChip={activeChip}
+              onChipChange={handleChipChange}
+              search={searchInput}
+              onSearchChange={setSearchInput}
+              onSelectFan={setSelectedFanId}
+              selectedFanId={selectedFanId}
+              pageOffset={pageOffset}
+              pageLimit={PAGE_LIMIT}
+              onPageChange={setPageOffset}
+            />
+          </>
         )}
       </main>
 
