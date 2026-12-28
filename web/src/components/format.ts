@@ -155,6 +155,17 @@ export function getScorePillClass(score: number): string {
   return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300";
 }
 
+export function formatStageLabel(
+  stage: CrmStage | null,
+  gamesPurchasedCount: number
+): string | null {
+  if (!stage) return null;
+  if (stage === "Single Game Buyer" && gamesPurchasedCount >= 2) {
+    return "Repeat Single-Game";
+  }
+  return stage;
+}
+
 export function getStageBadgeClass(stage: CrmStage | null): string {
   switch (stage) {
     case "Season Ticket Holder":

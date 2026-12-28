@@ -29,6 +29,7 @@ import type {
 import {
   formatDateTimeEt,
   formatShortDate,
+  formatStageLabel,
   formatUsd,
   getScorePillClass,
 } from "@/components/format";
@@ -178,8 +179,15 @@ export function FanDetailDrawer({
                 {loading && !fan ? "Loading fan profile…" : displayName}
               </h2>
               {fan?.crmStage && (
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium text-sky-100 ring-1 ring-white/20">
-                  {fan.crmStage}
+                <span
+                  title={
+                    fan.crmStage === "Single Game Buyer" && fan.gamesPurchasedCount >= 2
+                      ? `CRM stage: Single Game Buyer (à-la-carte buyer across ${fan.gamesPurchasedCount} games)`
+                      : `CRM stage: ${fan.crmStage}`
+                  }
+                  className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-medium text-sky-100 ring-1 ring-white/20"
+                >
+                  {formatStageLabel(fan.crmStage, fan.gamesPurchasedCount)}
                 </span>
               )}
             </div>

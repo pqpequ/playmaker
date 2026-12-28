@@ -32,6 +32,7 @@ import {
   formatPuckDrop,
   formatRelativeDays,
   formatShortDate,
+  formatStageLabel,
   formatUsd,
   getAttainmentBadgeClass,
   getScorePillClass,
@@ -641,9 +642,14 @@ function CallListRow({
 
           {item.crmStage && (
             <span
+              title={
+                item.crmStage === "Single Game Buyer" && item.gamesPurchasedCount >= 2
+                  ? `CRM stage: Single Game Buyer (à-la-carte buyer across ${item.gamesPurchasedCount} games)`
+                  : `CRM stage: ${item.crmStage}`
+              }
               className={`rounded-full px-2 py-0.25 text-[11px] font-medium ${getStageBadgeClass(item.crmStage)}`}
             >
-              {item.crmStage}
+              {formatStageLabel(item.crmStage, item.gamesPurchasedCount)}
             </span>
           )}
 
