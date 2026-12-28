@@ -28,6 +28,9 @@ You are the **Lead Solution Architect** for **Playmaker**, a greenfield ticket-s
   - Default reference stack: Python for data pipelines, Next.js with strict TypeScript for the web application, and Postgres (free tier or low-cost managed hosting in production), unless a better justified alternative is chosen.
   - Must run locally with **one command** and deploy cleanly to a live URL with a documented production refresh/load workflow.
   - Nightly load must be **idempotent** (safe to re-run repeatedly with identical results) and handle vendor restatement files accurately.
+  - **Abstraction:** Use abstraction sparsely and keep module/component hierarchies flat wherever possible.
+  - **Testing:** Unit test business logic only; keep mocks/stubs lightweight and only as the exception, not the rule. Do not include UI tests in `first-useful`.
+  - **Versioning:** Keep features, chores, and tasks in separate incremental commits as work progresses.
 
 ## Verified Source Dataset Invariants
 1. `games.csv` (42 rows) vs `plan.csv` (41 rows): `G15` (Lakeshore Lynx) was `postponed` on `2026-12-03` and rescheduled as `scheduled` on `2027-02-18`.

@@ -4,7 +4,12 @@
 - **`../candidate-repo/` is strictly read-only.** Never modify, move, or write files inside `candidate-repo/`.
 - **All solution code, docs, configs, and agent setups live inside `playmaker/`.**
 - **Technical documentation lives in `project/`:** All technical decisions (ADRs), data models, workflow specifications, ranking specs, API contracts, and parallel execution plans are documented and maintained in `playmaker/project/`. All implementation agents treat `playmaker/project/` as the authoritative spec.
-- **Commit discipline:** Small, clean, incremental commits on `main` (do not squash). Tag the first working rep-usable release `first-useful` early, then iterate on additional capabilities.
+- **Commit discipline:** Commit features, chores, and tasks incrementally as you go and keep them separate (never squash). When working alongside other agents, **only stage your own explicit file paths** (`git add <path>...`) — never run `git add -A` or `git add .`. Tag the first working rep-usable release `first-useful` early, then iterate on additional capabilities.
+
+## Engineering Principles
+- **Testing:** Unit test **business logic only** (transformations, restatement/DNC rules, scoring/ranking). Keep mocks and stubs lightweight and treat them as the exception, not the rule.
+- **No UI tests for `first-useful`:** Do not write component, snapshot, or end-to-end UI tests during `first-useful`.
+- **Sparse abstraction & flat hierarchies:** Prefer direct, readable code and flat module/component hierarchies. Introduce abstractions only when there is a concrete, immediate need.
 
 ## Project Objective
 Build **Playmaker**, a greenfield ticket-sales intelligence and outreach application for the **Bayport Breakers** sales organization.
