@@ -1,4 +1,4 @@
-import type { CrmStage } from "@/types/api";
+import type { CallOutcomeStatus, CrmStage } from "@/types/api";
 
 const MONTHS_SHORT = [
   "Jan",
@@ -185,4 +185,63 @@ export function getStageBadgeClass(stage: CrmStage | null): string {
     default:
       return "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200";
   }
+}
+
+export const CALL_OUTCOME_OPTIONS: ReadonlyArray<{
+  status: CallOutcomeStatus;
+  label: string;
+  shortLabel: string;
+}> = [
+  { status: "called", label: "Called", shortLabel: "Called" },
+  { status: "voicemail", label: "Left Voicemail", shortLabel: "Voicemail" },
+  { status: "interested", label: "Interested", shortLabel: "Interested" },
+  { status: "booked", label: "Booked", shortLabel: "Booked" },
+  {
+    status: "not_interested",
+    label: "Not Interested",
+    shortLabel: "Not Interested",
+  },
+  { status: "snooze", label: "Snooze 7d", shortLabel: "Snoozed" },
+];
+
+export function formatOutcomeLabel(status: CallOutcomeStatus): string {
+  const found = CALL_OUTCOME_OPTIONS.find((o) => o.status === status);
+  return found ? found.shortLabel : status;
+}
+
+export function getOutcomeBadgeClass(status: CallOutcomeStatus): string {
+  switch (status) {
+    case "booked":
+      return "bg-emerald-600 text-white ring-1 ring-emerald-700/20";
+    case "interested":
+      return "bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-600/25";
+    case "called":
+      return "bg-indigo-50 text-indigo-800 ring-1 ring-inset ring-indigo-600/20";
+    case "voicemail":
+      return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300/80";
+    case "snooze":
+      return "bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-600/25";
+    case "not_interested":
+      return "bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-600/20";
+    default:
+      return "bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300";
+  }
+}
+
+export function computeSnoozeDate(
+  baseIsoDate: string | null | undefined,
+  days = 7
+): string {
+  let d: Date;
+  if (baseIsoDate && /^\d{4}-\d{2}-\d{2}$/.test(baseIsoDate)) {
+    const [y, m, day] = baseIsoDate.split("-").map(Number);
+    d = new Date(Date.UTC(y ?? 2027, (m ?? 1) - 1, day ?? 1));
+  } else {
+    d = new Date();
+  }
+  d.setUTCDate(d.getUTCDate() + days);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dayStr = String(d.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${dayStr}`;
 }

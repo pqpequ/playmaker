@@ -6,6 +6,7 @@ import { AlertCircle, RefreshCw } from "lucide-react";
 import type {
   ApiErrorResponse,
   CallListResponse,
+  CallOutcomeRecord,
   DataFreshness,
   FilterChip,
   GameSummary,
@@ -314,6 +315,20 @@ function CallListWorkspace() {
     setSelectedFanId(null);
   }, []);
 
+  const handleOutcomeLogged = useCallback((outcome: CallOutcomeRecord) => {
+    setCallList((prev) => {
+      if (!prev || prev.game.gameId !== outcome.gameId) return prev;
+      return {
+        ...prev,
+        items: prev.items.map((item) =>
+          item.fanId === outcome.fanId
+            ? { ...item, latestOutcome: outcome }
+            : item
+        ),
+      };
+    });
+  }, []);
+
   const selectedGame = useMemo(
     () => upcomingGames.find((g) => g.gameId === selectedGameId) ?? null,
     [upcomingGames, selectedGameId]
@@ -386,6 +401,8 @@ function CallListWorkspace() {
               pageOffset={pageOffset}
               pageLimit={PAGE_LIMIT}
               onPageChange={setPageOffset}
+              activeRepId={selectedRepId}
+              onOutcomeLogged={handleOutcomeLogged}
             />
           </>
         )}
@@ -395,6 +412,9 @@ function CallListWorkspace() {
         fanId={selectedFanId}
         gameId={selectedGameId}
         onClose={handleCloseDrawer}
+        activeRepId={selectedRepId}
+        asOfDate={freshness?.asOfDate ?? null}
+        onOutcomeLogged={handleOutcomeLogged}
       />
     </div>
   );

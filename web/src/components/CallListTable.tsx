@@ -7,34 +7,45 @@ import {
   Building2,
   CalendarClock,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
   FilterX,
+  Loader2,
   MailWarning,
   Phone,
+  Plus,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 import type {
+  ApiErrorResponse,
   CallListItem,
   CallListMode,
   CallListResponse,
+  CallOutcomeRecord,
+  CallOutcomeStatus,
+  CreateCallOutcomeRequest,
   FilterChip,
   GameSummary,
   ScoreBreakdown,
 } from "@/types/api";
 import {
+  CALL_OUTCOME_OPTIONS,
+  computeSnoozeDate,
   formatDaysUntil,
   formatLongDate,
+  formatOutcomeLabel,
   formatPuckDrop,
   formatRelativeDays,
   formatShortDate,
   formatStageLabel,
   formatUsd,
   getAttainmentBadgeClass,
+  getOutcomeBadgeClass,
   getScorePillClass,
   getStageBadgeClass,
 } from "@/components/format";
@@ -63,6 +74,8 @@ interface CallListTableProps {
   pageOffset: number;
   pageLimit: number;
   onPageChange: (nextOffset: number) => void;
+  activeRepId?: string;
+  onOutcomeLogged?: (outcome: CallOutcomeRecord) => void;
 }
 
 export function CallListTable({
@@ -80,19 +93,28 @@ export function CallListTable({
   pageOffset,
   pageLimit,
   onPageChange,
+  activeRepId,
+  onOutcomeLogged,
 }: CallListTableProps) {
   const [copiedFanId, setCopiedFanId] = useState<string | null>(null);
   const [pinnedScoreFanId, setPinnedScoreFanId] = useState<string | null>(null);
+  const [openOutcomeFanId, setOpenOutcomeFanId] = useState<string | null>(null);
+  const [savingOutcomeFanId, setSavingOutcomeFanId] = useState<string | null>(
+    null
+  );
+  const [outcomeError, setOutcomeError] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setPinnedScoreFanId(null);
+        setOpenOutcomeFanId(null);
       }
     };
     const handleDocClick = () => {
       setPinnedScoreFanId(null);
+      setOpenOutcomeFanId(null);
     };
     window.addEventListener("keydown", handleKeyDown);
     document.addEventListener("click", handleDocClick);
@@ -117,6 +139,59 @@ export function CallListTable({
   };
 
   const game = data?.game ?? selectedGame;
+
+  const handleQuickOutcome = async (
+    item: CallListItem,
+    status: CallOutcomeStatus
+  ) => {
+    if (!game) return;
+    setSavingOutcomeFanId(item.fanId);
+    setOutcomeError(null);
+
+    const payload: CreateCallOutcomeRequest = {
+      fanId: item.fanId,
+      gameId: game.gameId,
+      repId:
+        activeRepId && activeRepId !== "ALL"
+          ? activeRepId
+          : item.assignedRepId,
+      status,
+      snoozeUntil:
+        status === "snooze"
+          ? computeSnoozeDate(data?.freshness.asOfDate, 7)
+          : null,
+    };
+
+    try {
+      const res = await fetch("/api/call-outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        let message = `Unable to save outcome (${res.status}).`;
+        try {
+          const errBody = (await res.json()) as Partial<ApiErrorResponse>;
+          if (errBody.error?.message) message = errBody.error.message;
+        } catch {
+          // ignore
+        }
+        throw new Error(message);
+      }
+      const raw = (await res.json()) as
+        | CallOutcomeRecord
+        | { outcome: CallOutcomeRecord };
+      const saved: CallOutcomeRecord = "outcome" in raw ? raw.outcome : raw;
+      onOutcomeLogged?.(saved);
+      setOpenOutcomeFanId(null);
+    } catch (err: unknown) {
+      setOutcomeError(
+        err instanceof Error ? err.message : "Failed to save call outcome."
+      );
+    } finally {
+      setSavingOutcomeFanId((prev) => (prev === item.fanId ? null : prev));
+    }
+  };
   const items = data?.items ?? [];
   const total = data?.total ?? 0;
   const isManagerView = data?.rep === null;
@@ -239,23 +314,33 @@ export function CallListTable({
       </div>
 
       {/* Error Banner */}
-      {error && (
+      {(error || outcomeError) && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
         >
           <div className="flex items-center gap-2.5">
             <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-            <span>{error}</span>
+            <span>{error ?? outcomeError}</span>
           </div>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Retry
-          </button>
+          {error ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOutcomeError(null)}
+              className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-50"
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
@@ -274,12 +359,15 @@ export function CallListTable({
                 <th scope="col" className="min-w-[185px] px-3 py-3">
                   Phone
                 </th>
-                <th scope="col" className="min-w-[270px] px-3 py-3">
+                <th scope="col" className="min-w-[250px] px-3 py-3">
                   Why Call Now
+                </th>
+                <th scope="col" className="min-w-[130px] px-3 py-3">
+                  Outcome
                 </th>
                 <th
                   scope="col"
-                  className="min-w-[175px] py-3 pl-3 pr-4 text-right"
+                  className="min-w-[170px] py-3 pl-3 pr-4 text-right"
                 >
                   Spend &amp; Activity
                 </th>
@@ -303,7 +391,10 @@ export function CallListTable({
                       <div className="h-4 w-32 rounded bg-slate-200" />
                     </td>
                     <td className="px-3 py-3.5">
-                      <div className="h-4 w-64 rounded bg-slate-200" />
+                      <div className="h-4 w-60 rounded bg-slate-200" />
+                    </td>
+                    <td className="px-3 py-3.5">
+                      <div className="h-6 w-20 rounded-full bg-slate-100" />
                     </td>
                     <td className="py-3.5 pl-3 pr-4">
                       <div className="ml-auto h-4 w-24 rounded bg-slate-200" />
@@ -313,7 +404,7 @@ export function CallListTable({
                 ))
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-6 py-14 text-center">
+                  <td colSpan={6} className="px-6 py-14 text-center">
                     <div className="mx-auto flex max-w-sm flex-col items-center">
                       <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400">
                         <FilterX className="h-5 w-5" />
@@ -354,11 +445,21 @@ export function CallListTable({
                       isManagerView={isManagerView}
                       openUpward={openUpward}
                       isPinned={pinnedScoreFanId === item.fanId}
-                      onTogglePin={() =>
+                      onTogglePin={() => {
+                        setOpenOutcomeFanId(null);
                         setPinnedScoreFanId((prev) =>
                           prev === item.fanId ? null : item.fanId
-                        )
-                      }
+                        );
+                      }}
+                      isOutcomeOpen={openOutcomeFanId === item.fanId}
+                      isSavingOutcome={savingOutcomeFanId === item.fanId}
+                      onToggleOutcome={() => {
+                        setPinnedScoreFanId(null);
+                        setOpenOutcomeFanId((prev) =>
+                          prev === item.fanId ? null : item.fanId
+                        );
+                      }}
+                      onLogOutcome={(status) => handleQuickOutcome(item, status)}
                       isCopied={copiedFanId === item.fanId}
                       onCopyPhone={handleCopyPhone}
                       onSelectFan={onSelectFan}
@@ -550,6 +651,10 @@ interface CallListRowProps {
   openUpward: boolean;
   isPinned: boolean;
   onTogglePin: () => void;
+  isOutcomeOpen: boolean;
+  isSavingOutcome: boolean;
+  onToggleOutcome: () => void;
+  onLogOutcome: (status: CallOutcomeStatus) => void;
   isCopied: boolean;
   onCopyPhone: (fanId: string, phone: string) => void;
   onSelectFan: (fanId: string) => void;
@@ -562,6 +667,10 @@ function CallListRow({
   openUpward,
   isPinned,
   onTogglePin,
+  isOutcomeOpen,
+  isSavingOutcome,
+  onToggleOutcome,
+  onLogOutcome,
   isCopied,
   onCopyPhone,
   onSelectFan,
@@ -752,7 +861,100 @@ function CallListRow({
         </p>
       </td>
 
-      {/* Column 5: Spend & Activity */}
+      {/* Column 5: Quick Call Outcome */}
+      <td
+        className="relative px-3 py-3.5 align-top"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative inline-block">
+          <button
+            type="button"
+            disabled={isSavingOutcome}
+            aria-expanded={isOutcomeOpen}
+            aria-label={
+              item.latestOutcome
+                ? `Call outcome: ${formatOutcomeLabel(item.latestOutcome.status)}. Click to update`
+                : `Log call outcome for ${displayName}`
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleOutcome();
+            }}
+            title={
+              item.latestOutcome?.notes
+                ? `Note: ${item.latestOutcome.notes}`
+                : item.latestOutcome?.snoozeUntil
+                  ? `Snoozed until ${formatShortDate(item.latestOutcome.snoozeUntil)}`
+                  : "Log call disposition"
+            }
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition focus:outline-none focus:ring-2 focus:ring-sky-500/40 disabled:opacity-60 ${
+              item.latestOutcome
+                ? getOutcomeBadgeClass(item.latestOutcome.status)
+                : "border border-dashed border-slate-300 bg-white text-slate-500 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-800"
+            }`}
+          >
+            {isSavingOutcome ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : item.latestOutcome ? (
+              <>
+                <span>{formatOutcomeLabel(item.latestOutcome.status)}</span>
+                <ChevronDown className="h-3 w-3 opacity-70" />
+              </>
+            ) : (
+              <>
+                <Plus className="h-3 w-3" />
+                <span>Log</span>
+              </>
+            )}
+          </button>
+
+          {item.latestOutcome?.status === "snooze" &&
+            item.latestOutcome.snoozeUntil && (
+              <div className="mt-0.5 text-[10px] text-amber-800 tabular-nums">
+                until {formatShortDate(item.latestOutcome.snoozeUntil)}
+              </div>
+            )}
+
+          {isOutcomeOpen && (
+            <div
+              role="menu"
+              aria-label="Select call outcome"
+              className={`absolute right-0 z-40 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ${
+                openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
+              }`}
+            >
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Log Disposition
+              </div>
+              {CALL_OUTCOME_OPTIONS.map((opt) => {
+                const isCurrent = item.latestOutcome?.status === opt.status;
+                return (
+                  <button
+                    key={opt.status}
+                    type="button"
+                    role="menuitem"
+                    disabled={isSavingOutcome}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onLogOutcome(opt.status);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:bg-slate-100 ${
+                      isCurrent
+                        ? "bg-sky-50 font-semibold text-[#0b2545]"
+                        : "text-slate-700"
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {isCurrent && <Check className="h-3.5 w-3.5 text-sky-600" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </td>
+
+      {/* Column 6: Spend & Activity */}
       <td className="py-3.5 pl-3 pr-4 text-right align-top">
         <div className="flex items-center justify-end gap-2">
           <div>
