@@ -7,17 +7,20 @@ import {
   Building2,
   CalendarClock,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
+  EyeOff,
   FilterX,
   Loader2,
   MailWarning,
   Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   X,
 } from "lucide-react";
@@ -43,12 +46,17 @@ import {
   formatRelativeDays,
   formatShortDate,
   formatStageLabel,
+  formatTimestampEt,
   formatUsd,
   getAttainmentBadgeClass,
   getOutcomeBadgeClass,
   getScorePillClass,
   getStageBadgeClass,
 } from "@/components/format";
+import {
+  countCalledForGame,
+  makeSessionCallKey,
+} from "@/components/sessionCallTracker";
 
 const FILTER_CHIPS: ReadonlyArray<{ key: FilterChip; label: string }> = [
   { key: "all", label: "All" },
@@ -76,6 +84,11 @@ interface CallListTableProps {
   onPageChange: (nextOffset: number) => void;
   activeRepId?: string;
   onOutcomeLogged?: (outcome: CallOutcomeRecord) => void;
+  calledMap?: Record<string, string>;
+  onToggleCalled?: (fanId: string) => void;
+  hideCalled?: boolean;
+  onToggleHideCalled?: () => void;
+  onClearCalled?: () => void;
 }
 
 export function CallListTable({
@@ -95,6 +108,11 @@ export function CallListTable({
   onPageChange,
   activeRepId,
   onOutcomeLogged,
+  calledMap = {},
+  onToggleCalled,
+  hideCalled = false,
+  onToggleHideCalled,
+  onClearCalled,
 }: CallListTableProps) {
   const [copiedFanId, setCopiedFanId] = useState<string | null>(null);
   const [pinnedScoreFanId, setPinnedScoreFanId] = useState<string | null>(null);
@@ -193,6 +211,17 @@ export function CallListTable({
     }
   };
   const items = data?.items ?? [];
+  const activeGameId = game?.gameId ?? null;
+  const calledCountForGame = countCalledForGame(calledMap, activeGameId);
+  const totalCalledInSession = Object.keys(calledMap).length;
+  const visibleItems =
+    hideCalled && activeGameId
+      ? items.filter(
+          (item) => !(makeSessionCallKey(activeGameId, item.fanId) in calledMap)
+        )
+      : items;
+  const hiddenOnPageCount = items.length - visibleItems.length;
+
   const total = data?.total ?? 0;
   const isManagerView = data?.rep === null;
   const showStart = total === 0 ? 0 : pageOffset + 1;
@@ -313,6 +342,71 @@ export function CallListTable({
         </div>
       </div>
 
+      {/* Session Call Tracker Bar */}
+      {onToggleCalled && (
+        <div
+          aria-label="Session call tracker"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-xs shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <CheckCircle2
+              className={`h-4 w-4 shrink-0 ${
+                calledCountForGame > 0 ? "text-emerald-600" : "text-slate-400"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="font-semibold text-slate-900 tabular-nums">
+              {calledCountForGame.toLocaleString()} called in session
+            </span>
+            <span className="hidden text-slate-300 sm:inline" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-[11px] text-slate-500">
+              Resets on data refresh
+              {data?.freshness.dataThroughDate
+                ? ` (data through ${formatShortDate(data.freshness.dataThroughDate)})`
+                : ""}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {onToggleHideCalled && (
+              <button
+                type="button"
+                aria-pressed={hideCalled}
+                onClick={onToggleHideCalled}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition focus:outline-none focus:ring-2 focus:ring-sky-500/40 ${
+                  hideCalled
+                    ? "border-[#0b2545] bg-[#0b2545] text-white"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100"
+                }`}
+              >
+                <EyeOff className="h-3 w-3" />
+                <span>
+                  Hide called
+                  {hideCalled && hiddenOnPageCount > 0
+                    ? ` (${hiddenOnPageCount})`
+                    : ""}
+                </span>
+              </button>
+            )}
+
+            {onClearCalled &&
+              (calledCountForGame > 0 || totalCalledInSession > 0) && (
+                <button
+                  type="button"
+                  onClick={onClearCalled}
+                  title="Clear all checked calls in this session"
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset</span>
+                </button>
+              )}
+          </div>
+        </div>
+      )}
+
       {/* Error Banner */}
       {(error || outcomeError) && (
         <div
@@ -350,7 +444,11 @@ export function CallListTable({
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <th scope="col" className="w-20 py-3 pl-4 pr-2">
+                <th scope="col" className="w-11 py-3 pl-3.5 pr-1 text-center">
+                  <span className="sr-only">Called in session</span>
+                  <Check className="mx-auto h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                </th>
+                <th scope="col" className="w-20 py-3 pl-2 pr-2">
                   Score
                 </th>
                 <th scope="col" className="min-w-[230px] px-3 py-3">
@@ -377,7 +475,10 @@ export function CallListTable({
               {loading ? (
                 Array.from({ length: 10 }).map((_, i) => (
                   <tr key={i} className="animate-pulse">
-                    <td className="py-3.5 pl-4 pr-2">
+                    <td className="py-3.5 pl-3.5 pr-1">
+                      <div className="mx-auto h-5 w-5 rounded-full bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 pl-2 pr-2">
                       <div className="h-7 w-12 rounded-full bg-slate-200" />
                     </td>
                     <td className="px-3 py-3.5">
@@ -404,7 +505,7 @@ export function CallListTable({
                 ))
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-6 py-14 text-center">
+                  <td colSpan={7} className="px-6 py-14 text-center">
                     <div className="mx-auto flex max-w-sm flex-col items-center">
                       <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400">
                         <FilterX className="h-5 w-5" />
@@ -432,10 +533,41 @@ export function CallListTable({
                     </div>
                   </td>
                 </tr>
+              ) : visibleItems.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-14 text-center">
+                    <div className="mx-auto flex max-w-sm flex-col items-center">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                        <CheckCircle2 className="h-5 w-5" />
+                      </div>
+                      <p className="mt-3 text-sm font-semibold text-slate-900">
+                        All {items.length} fans on this page are marked called
+                      </p>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                        Advance to the next page to keep dialing, or turn off
+                        &ldquo;Hide called&rdquo; to review checked fans.
+                      </p>
+                      {onToggleHideCalled && (
+                        <button
+                          type="button"
+                          onClick={onToggleHideCalled}
+                          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0b2545] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                        >
+                          Show called fans
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
               ) : (
-                items.map((item, idx) => {
+                visibleItems.map((item, idx) => {
                   const isSelected = item.fanId === selectedFanId;
-                  const openUpward = items.length > 4 && idx >= items.length - 3;
+                  const openUpward =
+                    visibleItems.length > 4 && idx >= visibleItems.length - 3;
+                  const calledAt = activeGameId
+                    ? (calledMap[makeSessionCallKey(activeGameId, item.fanId)] ??
+                      null)
+                    : null;
 
                   return (
                     <CallListRow
@@ -444,6 +576,12 @@ export function CallListTable({
                       isSelected={isSelected}
                       isManagerView={isManagerView}
                       openUpward={openUpward}
+                      calledAt={calledAt}
+                      onToggleCalled={
+                        onToggleCalled
+                          ? () => onToggleCalled(item.fanId)
+                          : undefined
+                      }
                       isPinned={pinnedScoreFanId === item.fanId}
                       onTogglePin={() => {
                         setOpenOutcomeFanId(null);
@@ -649,6 +787,8 @@ interface CallListRowProps {
   isSelected: boolean;
   isManagerView: boolean;
   openUpward: boolean;
+  calledAt: string | null;
+  onToggleCalled?: () => void;
   isPinned: boolean;
   onTogglePin: () => void;
   isOutcomeOpen: boolean;
@@ -665,6 +805,8 @@ function CallListRow({
   isSelected,
   isManagerView,
   openUpward,
+  calledAt,
+  onToggleCalled,
   isPinned,
   onTogglePin,
   isOutcomeOpen,
@@ -679,6 +821,7 @@ function CallListRow({
   const phoneToDial = item.phoneE164 ?? item.phoneDisplay;
   const phoneLabel = item.phoneDisplay ?? item.phoneE164;
   const reasonParts = item.reason.split(" · ");
+  const isCalled = calledAt !== null;
 
   return (
     <tr
@@ -691,13 +834,50 @@ function CallListRow({
       }}
       tabIndex={0}
       role="button"
-      aria-label={`Open details for ${displayName}, score ${item.score}`}
+      aria-label={`Open details for ${displayName}, score ${item.score}${isCalled ? ", marked called in session" : ""}`}
       className={`group cursor-pointer transition-colors focus:bg-sky-50/70 focus:outline-none ${
-        isSelected ? "bg-sky-50/80" : "hover:bg-slate-50/90"
+        isSelected
+          ? "bg-sky-50/80"
+          : isCalled
+            ? "bg-slate-50/70 opacity-65 hover:bg-slate-100/70 hover:opacity-90"
+            : "hover:bg-slate-50/90"
       }`}
     >
+      {/* Column 0: Session Called Check Button */}
+      <td
+        className="py-3.5 pl-3.5 pr-1 text-center align-top"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={isCalled}
+          aria-label={
+            isCalled
+              ? `Unmark ${displayName} as called in session`
+              : `Mark ${displayName} as called in session`
+          }
+          title={
+            isCalled
+              ? `Marked called (${formatTimestampEt(calledAt)}) — click to undo`
+              : "Mark as called in this session"
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCalled?.();
+          }}
+          className={`mt-0.5 inline-flex h-6 w-6 items-center justify-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+            isCalled
+              ? "border-emerald-600 bg-emerald-600 text-white shadow-2xs hover:bg-emerald-700"
+              : "border-slate-300 bg-white text-transparent hover:border-emerald-500 hover:bg-emerald-50/70 hover:text-emerald-600"
+          }`}
+        >
+          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+        </button>
+      </td>
+
       {/* Column 1: Score Pill + 5-Bar Breakdown Popover */}
-      <td className="relative py-3.5 pl-4 pr-2 align-top">
+      <td className="relative py-3.5 pl-2 pr-2 align-top">
         <div
           className="group/score relative inline-block"
           onClick={(e) => e.stopPropagation()}
@@ -728,7 +908,13 @@ function CallListRow({
       {/* Column 2: Fan & Context */}
       <td className="px-3 py-3.5 align-top">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-semibold text-slate-900 group-hover:text-[#0b2545]">
+          <span
+            className={`font-semibold ${
+              isCalled
+                ? "text-slate-500 line-through decoration-slate-400"
+                : "text-slate-900 group-hover:text-[#0b2545]"
+            }`}
+          >
             {displayName}
           </span>
           {item.holdsTargetGame && (

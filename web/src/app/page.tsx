@@ -20,6 +20,13 @@ import { GameSelector } from "@/components/GameSelector";
 import { ManagerFanBasePanel } from "@/components/ManagerFanBasePanel";
 import { CallListTable } from "@/components/CallListTable";
 import { FanDetailDrawer } from "@/components/FanDetailDrawer";
+import {
+  clearSessionCalled,
+  markSessionCalled,
+  syncSessionCalled,
+  toggleSessionCalled,
+  type SessionCalledState,
+} from "@/components/sessionCallTracker";
 
 const REP_STORAGE_KEY = "playmaker.selectedRepId";
 const PAGE_LIMIT = 50;
@@ -103,6 +110,12 @@ function CallListWorkspace() {
 
   // Fan Detail Drawer state
   const [selectedFanId, setSelectedFanId] = useState<string | null>(null);
+
+  // Frontend-only session call checklist (auto-resets when data refreshes)
+  const [sessionCalled, setSessionCalled] = useState<SessionCalledState | null>(
+    null
+  );
+  const [hideCalled, setHideCalled] = useState(false);
 
   const urlInitializedRef = useRef(false);
 
@@ -291,6 +304,16 @@ function CallListWorkspace() {
     return () => controller.abort();
   }, [repHydrated, selectedRepId, insights, insightsNonce]);
 
+  // Sync sessionStorage call checklist whenever dataset freshness changes
+  const freshnessDataThrough = freshness?.dataThroughDate ?? null;
+  const freshnessLastSuccess = freshness?.lastSuccessAt ?? null;
+  useEffect(() => {
+    if (!freshnessDataThrough || !freshnessLastSuccess) return;
+    setSessionCalled(
+      syncSessionCalled(freshnessDataThrough, freshnessLastSuccess)
+    );
+  }, [freshnessDataThrough, freshnessLastSuccess]);
+
   const handleSelectRep = useCallback((repId: string) => {
     setSelectedRepId(repId);
     setPageOffset(0);
@@ -327,7 +350,37 @@ function CallListWorkspace() {
         ),
       };
     });
+    setSessionCalled((prev) =>
+      prev ? markSessionCalled(prev, outcome.gameId, outcome.fanId) : prev
+    );
   }, []);
+
+  const handleToggleCalled = useCallback(
+    (fanId: string) => {
+      if (!selectedGameId) return;
+      setSessionCalled((prev) => {
+        const base =
+          prev ??
+          (freshness
+            ? syncSessionCalled(
+                freshness.dataThroughDate,
+                freshness.lastSuccessAt
+              )
+            : null);
+        if (!base) return prev;
+        return toggleSessionCalled(base, selectedGameId, fanId);
+      });
+    },
+    [selectedGameId, freshness]
+  );
+
+  const handleClearCalled = useCallback(() => {
+    if (!freshness) return;
+    setSessionCalled(
+      clearSessionCalled(freshness.dataThroughDate, freshness.lastSuccessAt)
+    );
+    setHideCalled(false);
+  }, [freshness]);
 
   const selectedGame = useMemo(
     () => upcomingGames.find((g) => g.gameId === selectedGameId) ?? null,
@@ -403,6 +456,11 @@ function CallListWorkspace() {
               onPageChange={setPageOffset}
               activeRepId={selectedRepId}
               onOutcomeLogged={handleOutcomeLogged}
+              calledMap={sessionCalled?.called ?? {}}
+              onToggleCalled={handleToggleCalled}
+              hideCalled={hideCalled}
+              onToggleHideCalled={() => setHideCalled((v) => !v)}
+              onClearCalled={handleClearCalled}
             />
           </>
         )}
