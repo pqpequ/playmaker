@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
@@ -21,20 +23,23 @@ const TEAM_ORDER: readonly RepTeam[] = [
 ];
 
 interface HeaderProps {
-  reps: RepSummary[];
-  repsLoading: boolean;
-  selectedRepId: string;
-  onSelectRep: (repId: string) => void;
+  reps?: RepSummary[];
+  repsLoading?: boolean;
+  selectedRepId?: string;
+  onSelectRep?: (repId: string) => void;
   freshness: DataFreshness | null;
 }
 
 export function Header({
-  reps,
-  repsLoading,
-  selectedRepId,
+  reps = [],
+  repsLoading = false,
+  selectedRepId = "ALL",
   onSelectRep,
   freshness,
 }: HeaderProps) {
+  const pathname = usePathname();
+  const showRepSelector = typeof onSelectRep === "function";
+
   const repsByTeam = useMemo(() => {
     const grouped: Record<RepTeam, RepSummary[]> = {
       "Season & Premium": [],
@@ -50,12 +55,25 @@ export function Header({
     return grouped;
   }, [reps]);
 
+  const isCallList = pathname === "/";
+  const isPacing = pathname === "/pacing" || pathname.startsWith("/pacing/");
+  const isInsights =
+    pathname === "/insights" || pathname.startsWith("/insights/");
+
+  const navLinkClass = (active: boolean) =>
+    active
+      ? "inline-flex items-center gap-1.5 rounded-md bg-white/15 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/20 transition"
+      : "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-sky-400/50";
+
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0b2545] text-white shadow-sm">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         {/* Brand + Navigation */}
-        <div className="flex items-center gap-6">
-          <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-400/60"
+          >
             <div
               className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-300 ring-1 ring-sky-400/30"
               aria-hidden="true"
@@ -78,83 +96,94 @@ export function Header({
                 Ticket Sales Intelligence
               </p>
             </div>
-          </div>
+          </Link>
 
-          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
-            <span
-              aria-current="page"
-              className="inline-flex items-center gap-1.5 rounded-md bg-white/12 px-3 py-1.5 text-xs font-semibold text-white ring-1 ring-white/15"
+          <nav aria-label="Primary" className="flex items-center gap-1">
+            <Link
+              href="/"
+              aria-current={isCallList ? "page" : undefined}
+              className={navLinkClass(isCallList)}
             >
-              <PhoneCall className="h-3.5 w-3.5 text-sky-300" />
-              Call List
-            </span>
-            <span
-              title="Game Pacing dashboard — coming next"
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-slate-400/80"
+              <PhoneCall
+                className={`h-3.5 w-3.5 ${isCallList ? "text-sky-300" : "text-slate-400"}`}
+              />
+              <span>Call List</span>
+            </Link>
+
+            <Link
+              href="/pacing"
+              aria-current={isPacing ? "page" : undefined}
+              className={navLinkClass(isPacing)}
             >
-              <TrendingUp className="h-3.5 w-3.5" />
-              Game Pacing
-            </span>
-            <span
-              title="Director Insights — coming next"
-              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-slate-400/80"
+              <TrendingUp
+                className={`h-3.5 w-3.5 ${isPacing ? "text-sky-300" : "text-slate-400"}`}
+              />
+              <span>Game Pacing</span>
+            </Link>
+
+            <Link
+              href="/insights"
+              aria-current={isInsights ? "page" : undefined}
+              className={navLinkClass(isInsights)}
             >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Insights
-            </span>
+              <BarChart3
+                className={`h-3.5 w-3.5 ${isInsights ? "text-sky-300" : "text-slate-400"}`}
+              />
+              <span>Director Insights</span>
+            </Link>
           </nav>
         </div>
 
-        {/* Rep Selector + Freshness Badge */}
+        {/* Rep Selector (optional) + Freshness Badge */}
         <div className="flex flex-wrap items-center gap-3">
-          {/* Rep Selector */}
-          <div className="relative flex items-center">
-            <label htmlFor="rep-selector" className="sr-only">
-              Select Sales Rep or Manager View
-            </label>
-            <Users
-              className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-sky-300"
-              aria-hidden="true"
-            />
-            <select
-              id="rep-selector"
-              value={selectedRepId}
-              disabled={repsLoading && reps.length === 0}
-              onChange={(e) => onSelectRep(e.target.value)}
-              className="h-9 min-w-[220px] appearance-none rounded-lg border border-slate-700 bg-slate-900/75 py-1.5 pl-8 pr-8 text-xs font-medium text-white transition hover:border-sky-400/60 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/40 disabled:opacity-60 sm:min-w-[250px] sm:text-sm"
-            >
-              <option value="ALL" className="bg-slate-900 text-white">
-                All Reps (Manager View)
-              </option>
-              {TEAM_ORDER.map((team) => {
-                const teamReps = repsByTeam[team];
-                if (teamReps.length === 0) return null;
-                return (
-                  <optgroup
-                    key={team}
-                    label={team}
-                    className="bg-slate-900 text-slate-300"
-                  >
-                    {teamReps.map((rep) => (
-                      <option
-                        key={rep.repId}
-                        value={rep.repId}
-                        className="bg-slate-900 text-white"
-                      >
-                        {rep.name} ({rep.callableFans} callable)
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
-            </select>
-            <ChevronDown
-              className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-400"
-              aria-hidden="true"
-            />
-          </div>
+          {showRepSelector && (
+            <div className="relative flex items-center">
+              <label htmlFor="rep-selector" className="sr-only">
+                Select Sales Rep or Manager View
+              </label>
+              <Users
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-sky-300"
+                aria-hidden="true"
+              />
+              <select
+                id="rep-selector"
+                value={selectedRepId}
+                disabled={repsLoading && reps.length === 0}
+                onChange={(e) => onSelectRep(e.target.value)}
+                className="h-9 min-w-[220px] appearance-none rounded-lg border border-slate-700 bg-slate-900/75 py-1.5 pl-8 pr-8 text-xs font-medium text-white transition hover:border-sky-400/60 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/40 disabled:opacity-60 sm:min-w-[250px] sm:text-sm"
+              >
+                <option value="ALL" className="bg-slate-900 text-white">
+                  All Reps (Manager View)
+                </option>
+                {TEAM_ORDER.map((team) => {
+                  const teamReps = repsByTeam[team];
+                  if (teamReps.length === 0) return null;
+                  return (
+                    <optgroup
+                      key={team}
+                      label={team}
+                      className="bg-slate-900 text-slate-300"
+                    >
+                      {teamReps.map((rep) => (
+                        <option
+                          key={rep.repId}
+                          value={rep.repId}
+                          className="bg-slate-900 text-white"
+                        >
+                          {rep.name} ({rep.callableFans} callable)
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-slate-400"
+                aria-hidden="true"
+              />
+            </div>
+          )}
 
-          {/* Freshness Badge */}
           <FreshnessBadge freshness={freshness} />
         </div>
       </div>
