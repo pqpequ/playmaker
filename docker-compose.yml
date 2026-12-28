@@ -13,7 +13,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-playmaker} -d ${POSTGRES_DB:-playmaker}"]
       interval: 2s
       timeout: 5s
-      retries: 20
+      retries: 30
+      start_period: 30s
 
   etl:
     build:
