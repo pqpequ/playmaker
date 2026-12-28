@@ -319,8 +319,22 @@ export interface LeadershipFanPreview {
   lastPurchaseAt: string | null;
 }
 
+export interface FanBaseSummary {
+  totalCanonicalFans: number;
+  inCrmCount: number;
+  assignedCallableCount: number;
+  unassignedCallableCount: number;
+  crmMissingPhoneCount: number;
+  doNotCallCount: number;
+  whitespaceBuyersCount: number;
+  emailOnlyLeadsCount: number;
+  emailUnsubscribedCount: number;
+  emailBouncedCount: number;
+}
+
 export interface InsightsResponse {
   freshness: DataFreshness;
+  fanBaseSummary: FanBaseSummary;
   urgentGames: GameSummary[]; // top 5 upcoming games within 30 days ordered by revenueGapUsd DESC
   teamCoverage: TeamCoverageRow[];
   repWorkloads: RepWorkloadRow[];
