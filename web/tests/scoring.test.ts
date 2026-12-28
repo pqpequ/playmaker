@@ -135,18 +135,31 @@ describe("Component 1: Recent Email Intent (0..30 pts)", () => {
     expect(res3.reason).toContain("Clicked 'Weekend Family Pack' 3d ago");
   });
 
-  it("awards +22 for clicks 4..14 days ago and +15 for clicks 15..30 days ago", () => {
-    const click10d = makeFan({
-      lastEmailClickAt: "2027-01-02T15:00:00Z",
-      lastClickedCampaignName: "Holiday Flex",
+  it("applies steep marketing decay: +16 (4..7d), +6 (8..14d), +2 (15..30d)", () => {
+    const click6d = makeFan({
+      lastEmailClickAt: "2027-01-06T15:00:00Z",
+      lastClickedCampaignName: "Weeknight Value Pack",
+      emailClicks7d: 1,
       emailClicks30d: 1,
     });
-    const res10 = scoreFanForGame(click10d, WEEKEND_GAME, {
+    const res6 = scoreFanForGame(click6d, WEEKEND_GAME, {
       asOfDate: AS_OF,
       mode: "standard",
     });
-    expect(res10.scoreBreakdown.intent).toBe(22);
-    expect(res10.reason).toContain("Clicked 'Holiday Flex' 10d ago");
+    expect(res6.scoreBreakdown.intent).toBe(16);
+    expect(res6.reason).toContain("Clicked 'Weeknight Value Pack' 6d ago");
+
+    const click14d = makeFan({
+      lastEmailClickAt: "2026-12-29T16:39:00Z",
+      lastClickedCampaignName: "New Year, New Seats",
+      emailClicks30d: 1,
+    });
+    const res14 = scoreFanForGame(click14d, WEEKEND_GAME, {
+      asOfDate: AS_OF,
+      mode: "standard",
+    });
+    expect(res14.scoreBreakdown.intent).toBe(6);
+    expect(res14.reason).not.toContain("14d ago");
 
     const click25d = makeFan({
       lastEmailClickAt: "2026-12-18T15:00:00Z",
@@ -157,11 +170,33 @@ describe("Component 1: Recent Email Intent (0..30 pts)", () => {
       asOfDate: AS_OF,
       mode: "standard",
     });
-    expect(res25.scoreBreakdown.intent).toBe(15);
-    expect(res25.reason).toContain("Clicked 'Winter Classic' 25d ago");
+    expect(res25.scoreBreakdown.intent).toBe(2);
+    expect(res25.reason).not.toContain("25d ago");
   });
 
-  it("awards +10 for 7d opens and +6 for 30d opens when no 30d click exists", () => {
+  it("suppresses email intent when a newer purchase already converted the click", () => {
+    const convertedFan = makeFan({
+      crmStage: "Single Game Buyer",
+      gamesPurchasedCount: 4,
+      lifetimeNetRevenueUsd: 916.88,
+      lastEmailClickAt: "2026-12-29T16:39:00Z",
+      lastClickedCampaignName: "New Year, New Seats",
+      emailClicks30d: 1,
+      lastPurchaseAt: "2027-01-06T02:47:30Z", // bought AFTER the click
+      lastCrmActivityAt: "2026-10-29T13:12:53Z",
+    });
+    const res = scoreFanForGame(convertedFan, WEEKNIGHT_GAME, {
+      asOfDate: AS_OF,
+      mode: "standard",
+    });
+    expect(res.scoreBreakdown.intent).toBe(0);
+    expect(res.scoreBreakdown.momentum).toBe(12);
+    expect(res.reason).toContain("Repeat buyer (4 games, $917)");
+    expect(res.reason).toContain("Bought tickets 7d ago");
+    expect(res.reason).not.toContain("New Year, New Seats");
+  });
+
+  it("awards +8 for 7d opens and +3 for 30d opens when no 30d click exists", () => {
     const open7d = makeFan({
       lastEmailClickAt: "2026-11-01T15:00:00Z", // > 30d ago
       emailOpens7d: 2,
@@ -171,7 +206,7 @@ describe("Component 1: Recent Email Intent (0..30 pts)", () => {
       asOfDate: AS_OF,
       mode: "standard",
     });
-    expect(res7.scoreBreakdown.intent).toBe(10);
+    expect(res7.scoreBreakdown.intent).toBe(8);
     expect(res7.reason).toContain("Opened 4 recent emails");
 
     const open30dOnly = makeFan({
@@ -183,7 +218,7 @@ describe("Component 1: Recent Email Intent (0..30 pts)", () => {
       asOfDate: AS_OF,
       mode: "standard",
     });
-    expect(res30.scoreBreakdown.intent).toBe(6);
+    expect(res30.scoreBreakdown.intent).toBe(3);
     // Supporting signal only: does not emit headline clause when CRM stage clause exists
     expect(res30.reason).toBe("Inbound CRM lead");
   });
@@ -508,13 +543,11 @@ describe("Component 5: Touch Cadence, Soft Cooldown & Score Clamping", () => {
 
 describe("Top-2 Reason Builder & Tie-Break Priority", () => {
   it("breaks equal-weight clause ties using Intent > Recovery > Value > Game Fit > Momentum > Cadence", () => {
-    // 15pt Intent click vs 15pt Refund recovery vs 15pt Multi-game buyer
+    // 15pt Refund recovery vs 15pt Multi-game buyer
     const fan = makeFan({
       crmStage: "Single Game Buyer",
       gamesPurchasedCount: 2,
-      lifetimeNetRevenueUsd: 400,
-      lastEmailClickAt: "2026-12-20T16:00:00Z", // 23d -> +15 Intent
-      lastClickedCampaignName: "Winter Promo",
+      lifetimeNetRevenueUsd: 400, // +15 Value
       refundedTargetGame: true, // +15 Recovery
       holdsTargetGame: false,
       weekendShare: null,
@@ -524,7 +557,7 @@ describe("Top-2 Reason Builder & Tie-Break Priority", () => {
       mode: "standard",
     });
     expect(res.reason).toBe(
-      "Clicked 'Winter Promo' 23d ago · Refunded/exchanged Jan 17 — recovery call",
+      "Refunded/exchanged Jan 17 — recovery call · Multi-game buyer (2 games, $400)",
     );
   });
 
@@ -616,8 +649,25 @@ describe("Filter Chips, Chip Counts & Search", () => {
     const hotPartial = makeFan({
       fanId: "00000000-0000-5000-8000-000000000010",
       crmStage: "Partial Plan",
+      emailClicks7d: 1,
       emailClicks30d: 2,
+      lastEmailClickAt: "2027-01-10T15:00:00Z",
       lastCrmActivityAt: "2027-01-05T15:00:00Z",
+    });
+    const staleClicker = makeFan({
+      fanId: "00000000-0000-5000-8000-000000000013",
+      crmStage: "Single Game Buyer",
+      emailClicks7d: 0,
+      emailClicks30d: 1,
+      lastEmailClickAt: "2026-12-29T15:00:00Z",
+    });
+    const convertedClicker = makeFan({
+      fanId: "00000000-0000-5000-8000-000000000014",
+      crmStage: "Single Game Buyer",
+      emailClicks7d: 1,
+      emailClicks30d: 1,
+      lastEmailClickAt: "2027-01-08T15:00:00Z",
+      lastPurchaseAt: "2027-01-10T15:00:00Z",
     });
     const groupAccount = makeFan({
       fanId: "00000000-0000-5000-8000-000000000011",
@@ -632,13 +682,19 @@ describe("Filter Chips, Chip Counts & Search", () => {
       lastCrmActivityAt: null, // overdue
     });
 
-    const entries: ScoredFanEntry[] = [hotPartial, groupAccount, refundFan].map((fan) => ({
+    const entries: ScoredFanEntry[] = [
+      hotPartial,
+      groupAccount,
+      refundFan,
+    ].map((fan) => ({
       fan,
       result: scoreFanForGame(fan, WEEKEND_GAME, { asOfDate: AS_OF, mode: "standard" }),
     }));
 
     expect(matchesFilterChip(hotPartial, "all", 7)).toBe(true);
     expect(matchesFilterChip(hotPartial, "hot_clickers", 7)).toBe(true);
+    expect(matchesFilterChip(staleClicker, "hot_clickers", 28)).toBe(false);
+    expect(matchesFilterChip(convertedClicker, "hot_clickers", 28)).toBe(false);
     expect(matchesFilterChip(hotPartial, "partial_gaps", 7)).toBe(true);
     expect(matchesFilterChip(groupAccount, "group_accounts", 103)).toBe(true);
     expect(matchesFilterChip(groupAccount, "overdue_touch", 103)).toBe(true);

@@ -167,6 +167,11 @@ function formatRelativeDay(days: number): string {
   return `${days}d ago`;
 }
 
+export function isClickAlreadyConverted(fan: ScoringFanInput): boolean {
+  if (!fan.lastEmailClickAt || !fan.lastPurchaseAt) return false;
+  return Date.parse(fan.lastPurchaseAt) > Date.parse(fan.lastEmailClickAt);
+}
+
 export function isHardEligible(fan: ScoringFanInput, mode: CallListMode): boolean {
   if (fan.doNotCall) return false;
   if (!fan.phoneE164 || fan.phoneE164.trim().length === 0) return false;
@@ -189,13 +194,17 @@ export function scoreFanForGame(
   const daysSinceCrm = daysBetweenEasternDateAndAsOf(fan.lastCrmActivityAt, asOfDate);
 
   // 1. Recent Email Intent (0..30 pts)
+  // Steep marketing decay: clicks lose urgency quickly, and clicks already
+  // followed by a purchase (lastPurchaseAt > lastEmailClickAt) are treated as converted.
   let intent = 0;
-  let fallbackOpenClause: ReasonClause | null = null;
+  let fallbackIntentClause: ReasonClause | null = null;
   const campaignName = fan.lastClickedCampaignName?.trim() || null;
+  const clickConverted = isClickAlreadyConverted(fan);
+  const unconvertedClickDays = !clickConverted ? daysSinceClick : null;
 
-  if (daysSinceClick !== null && daysSinceClick <= 3) {
+  if (unconvertedClickDays !== null && unconvertedClickDays <= 3) {
     intent = 30;
-    const when = formatRelativeDay(daysSinceClick);
+    const when = formatRelativeDay(unconvertedClickDays);
     clauses.push({
       text: campaignName
         ? `Clicked '${campaignName}' ${when}`
@@ -203,37 +212,58 @@ export function scoreFanForGame(
       weight: 30,
       component: "intent",
     });
-  } else if (daysSinceClick !== null && daysSinceClick >= 4 && daysSinceClick <= 14) {
-    intent = 22;
+  } else if (
+    unconvertedClickDays !== null &&
+    unconvertedClickDays >= 4 &&
+    unconvertedClickDays <= 7
+  ) {
+    intent = 16;
     clauses.push({
       text: campaignName
-        ? `Clicked '${campaignName}' ${daysSinceClick}d ago`
-        : `Clicked recent email ${daysSinceClick}d ago`,
-      weight: 22,
+        ? `Clicked '${campaignName}' ${unconvertedClickDays}d ago`
+        : `Clicked recent email ${unconvertedClickDays}d ago`,
+      weight: 16,
       component: "intent",
     });
-  } else if (daysSinceClick !== null && daysSinceClick >= 15 && daysSinceClick <= 30) {
-    intent = 15;
-    clauses.push({
+  } else if (
+    unconvertedClickDays !== null &&
+    unconvertedClickDays >= 8 &&
+    unconvertedClickDays <= 14
+  ) {
+    intent = 6;
+    fallbackIntentClause = {
       text: campaignName
-        ? `Clicked '${campaignName}' ${daysSinceClick}d ago`
-        : `Clicked recent email ${daysSinceClick}d ago`,
-      weight: 15,
+        ? `Clicked '${campaignName}' ${unconvertedClickDays}d ago`
+        : `Clicked email ${unconvertedClickDays}d ago`,
+      weight: 6,
       component: "intent",
-    });
-  } else if (fan.emailOpens7d > 0) {
-    intent = 10;
+    };
+  } else if (
+    unconvertedClickDays !== null &&
+    unconvertedClickDays >= 15 &&
+    unconvertedClickDays <= 30
+  ) {
+    intent = 2;
+    fallbackIntentClause = {
+      text: campaignName
+        ? `Clicked '${campaignName}' ${unconvertedClickDays}d ago`
+        : `Clicked email ${unconvertedClickDays}d ago`,
+      weight: 2,
+      component: "intent",
+    };
+  } else if (!clickConverted && fan.emailOpens7d > 0) {
+    intent = 8;
     const opens = Math.max(fan.emailOpens30d, fan.emailOpens7d);
     clauses.push({
       text: `Opened ${opens} recent ${opens === 1 ? "email" : "emails"}`,
-      weight: 10,
+      weight: 8,
       component: "intent",
     });
-  } else if (fan.emailOpens30d > 0) {
-    intent = 6;
-    fallbackOpenClause = {
+  } else if (!clickConverted && fan.emailOpens30d > 0) {
+    intent = 3;
+    fallbackIntentClause = {
       text: `Opened ${fan.emailOpens30d} recent ${fan.emailOpens30d === 1 ? "email" : "emails"}`,
-      weight: 6,
+      weight: 3,
       component: "intent",
     };
   }
@@ -497,8 +527,8 @@ export function scoreFanForGame(
   const total = Math.max(0, Math.min(100, intent + value + fit + momentum + cadence));
 
   // Build 1-line reason from top 2 positive clauses
-  if (clauses.length === 0 && fallbackOpenClause) {
-    clauses.push(fallbackOpenClause);
+  if (clauses.length === 0 && fallbackIntentClause) {
+    clauses.push(fallbackIntentClause);
   }
 
   clauses.sort((a, b) => {
@@ -535,7 +565,7 @@ export function matchesFilterChip(
     case "all":
       return true;
     case "hot_clickers":
-      return fan.emailClicks30d > 0;
+      return fan.emailClicks7d > 0 && !isClickAlreadyConverted(fan);
     case "partial_gaps":
       return fan.crmStage === "Partial Plan";
     case "group_accounts":

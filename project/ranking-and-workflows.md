@@ -57,14 +57,17 @@ Let:
 - `same_opponent = (g.opponent = ANY(f360.opponents_purchased))`
 
 ### Component 1: Recent Email Intent (`0–30 pts`)
-| Condition | Points | Reason Clause |
+Email intent decays steeply in direct sales, and any click already followed by a newer purchase (`last_purchase_at > last_email_click_at`) is treated as **already converted** (`0` intent points so purchase momentum leads instead):
+
+| Condition (when click is unconverted) | Points | Reason Clause |
 |---|---:|---|
 | `days_since_click <= 3` | **+30** | `Clicked '<last_clicked_campaign_name>' yesterday` (if `1d`) / `<N>d ago` |
-| `days_since_click BETWEEN 4 AND 14` | **+22** | `Clicked '<last_clicked_campaign_name>' <N>d ago` |
-| `days_since_click BETWEEN 15 AND 30` | **+15** | `Clicked '<last_clicked_campaign_name>' <N>d ago` |
-| No 30d click, `f360.email_opens_7d > 0` | **+10** | `Opened <email_opens_30d> recent email(s)` |
-| No 30d click, `f360.email_opens_30d > 0` | **+6** | *(Supporting signal; no standalone headline clause unless needed)* |
-| Otherwise | **0** | — |
+| `days_since_click BETWEEN 4 AND 7` | **+16** | `Clicked '<last_clicked_campaign_name>' <N>d ago` |
+| `days_since_click BETWEEN 8 AND 14` | **+6** | *(Supporting signal only; does not override stronger buyer/fit/momentum clauses)* |
+| `days_since_click BETWEEN 15 AND 30` | **+2** | *(Background signal only)* |
+| No 30d click, `f360.email_opens_7d > 0` | **+8** | `Opened <email_opens_30d> recent email(s)` |
+| No 30d click, `f360.email_opens_30d > 0` | **+3** | *(Background signal only)* |
+| Converted click or otherwise | **0** | — |
 
 ### Component 2: Buyer Value & Commitment Tier (`0–25 pts`)
 | Mode / Stage & Condition | Points | Reason Clause |
@@ -126,7 +129,7 @@ Reps can narrow their ranked call list with single-click filter chips (combinabl
 | Filter Chip | Predicate | Primary User |
 |---|---|---|
 | **All Eligible** *(default)* | All hard-eligible fans in scope | Everyone |
-| **Hot Email Clickers** | `f360.email_clicks_30d > 0` | All teams |
+| **Hot Email Clickers** | `f360.email_clicks_7d > 0` and click not already followed by a newer purchase | All teams |
 | **Partial Plan Gaps** | `f.crm_stage = 'Partial Plan'` | Inside Sales |
 | **Group Accounts** | `f.crm_stage = 'Group'` (or `f.company IS NOT NULL`) | Group Sales / Managers |
 | **Refund Recovery** | `h.has_refunded OR h.has_exchanged_out` (this game) OR `f360.has_refund_history` | Inside Sales / Managers |
