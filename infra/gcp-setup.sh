@@ -24,6 +24,7 @@ REGION="${REGION:-us-east1}"
 AR_REPO="${AR_REPO:-playmaker}"
 DATA_BUCKET="${DATA_BUCKET:-${PROJECT_ID}-playmaker-data}"
 CLOUDSQL_INSTANCE="${CLOUDSQL_INSTANCE:-playmaker-pg}"
+CLOUDSQL_EDITION="${CLOUDSQL_EDITION:-ENTERPRISE}"
 CLOUDSQL_TIER="${CLOUDSQL_TIER:-db-f1-micro}"
 DB_NAME="${DB_NAME:-playmaker}"
 DB_USER="${DB_USER:-playmaker}"
@@ -48,6 +49,7 @@ ETL_SA_EMAIL="${ETL_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 SCHEDULER_SA_EMAIL="${SCHEDULER_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 PROJECT_NUMBER="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
 CLOUDBUILD_SA_EMAIL="${PROJECT_NUMBER}@cloudbuild.gserviceaccount.com"
+COMPUTE_SA_EMAIL="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
 
 log() {
   printf '\n==> %s\n' "$1"
@@ -113,6 +115,7 @@ else
   gcloud sql instances create "${CLOUDSQL_INSTANCE}" \
     --project="${PROJECT_ID}" \
     --database-version=POSTGRES_16 \
+    --edition="${CLOUDSQL_EDITION}" \
     --region="${REGION}" \
     --tier="${CLOUDSQL_TIER}" \
     --storage-type=SSD \
@@ -221,20 +224,28 @@ gcloud storage buckets add-iam-policy-binding "gs://${DATA_BUCKET}" \
   --role="roles/storage.objectViewer" \
   --quiet >/dev/null
 
-# Cloud Build SA: push images, deploy Cloud Run, and actAs runtime service accounts
-for role in roles/run.admin roles/artifactregistry.writer; do
-  gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
-    --member="serviceAccount:${CLOUDBUILD_SA_EMAIL}" \
-    --role="${role}" \
-    --quiet >/dev/null
-done
+# Cloud Build SAs: push images, deploy Cloud Run, and actAs runtime service accounts
+# Newer GCP projects default Cloud Build runs to the Compute Engine default SA as well.
+BUILD_SAS=("${CLOUDBUILD_SA_EMAIL}")
+if gcloud iam service-accounts describe "${COMPUTE_SA_EMAIL}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  BUILD_SAS+=("${COMPUTE_SA_EMAIL}")
+fi
 
-for sa_email in "${WEB_SA_EMAIL}" "${ETL_SA_EMAIL}"; do
-  gcloud iam service-accounts add-iam-policy-binding "${sa_email}" \
-    --project="${PROJECT_ID}" \
-    --member="serviceAccount:${CLOUDBUILD_SA_EMAIL}" \
-    --role="roles/iam.serviceAccountUser" \
-    --quiet >/dev/null
+for build_sa in "${BUILD_SAS[@]}"; do
+  for role in roles/run.admin roles/artifactregistry.writer roles/logging.logWriter; do
+    gcloud projects add-iam-policy-binding "${PROJECT_ID}" \
+      --member="serviceAccount:${build_sa}" \
+      --role="${role}" \
+      --quiet >/dev/null
+  done
+
+  for sa_email in "${WEB_SA_EMAIL}" "${ETL_SA_EMAIL}"; do
+    gcloud iam service-accounts add-iam-policy-binding "${sa_email}" \
+      --project="${PROJECT_ID}" \
+      --member="serviceAccount:${build_sa}" \
+      --role="roles/iam.serviceAccountUser" \
+      --quiet >/dev/null
+  done
 done
 
 log "7. Deploying Cloud Run Job and Service (if images exist in Artifact Registry)"
