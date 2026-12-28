@@ -78,6 +78,13 @@ web_modules/
 .next
 out
 
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
 # Nuxt.js build / generate output
 .nuxt
 dist
