@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-playmaker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-playmaker}
+      POSTGRES_DB: ${POSTGRES_DB:-playmaker}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-playmaker} -d ${POSTGRES_DB:-playmaker}"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  etl:
+    build:
+      context: .
+      dockerfile: pipeline/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - "${LOCAL_DATA_DIR:-./data}:/data:ro"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://playmaker:playmaker@postgres:5432/playmaker}
+      DATA_SOURCE: ${DATA_SOURCE:-/data}
+      AS_OF_DATE: ${AS_OF_DATE:-2027-01-12}
+    restart: "no"
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      etl:
+        condition: service_completed_successfully
+    ports:
+      - "${WEB_PORT:-3000}:8080"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://playmaker:playmaker@postgres:5432/playmaker}
+      FRESHNESS_SLA_HOURS: ${FRESHNESS_SLA_HOURS:-0}
+      PORT: "8080"
+    restart: unless-stopped
+
+volumes:
+  pgdata:
