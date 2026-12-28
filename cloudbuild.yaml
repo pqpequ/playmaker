@@ -1,0 +1,156 @@
+substitutions:
+  _REGION: us-east1
+  _AR_REPO: playmaker
+  _CLOUDSQL_INSTANCE: playmaker-pg
+  _DATA_BUCKET: ""
+  _WEB_SERVICE: playmaker-web
+  _ETL_JOB: playmaker-etl
+  _WEB_SA: playmaker-web-sa
+  _ETL_SA: playmaker-etl-sa
+  _DB_SECRET_NAME: playmaker-database-url
+  _AS_OF_DATE: "2027-01-12"
+  _FRESHNESS_SLA_HOURS: "26"
+  _ALLOW_UNAUTHENTICATED: "true"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  # Step 1a: Run ETL business-logic unit tests
+  - id: test-pipeline
+    name: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    dir: pipeline
+    waitFor: ['-']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        if [ -f uv.lock ]; then
+          uv sync --frozen
+        else
+          uv sync
+        fi
+        uv run pytest
+
+  # Step 1b: Run web strict typecheck and business-logic unit tests
+  - id: test-web
+    name: node:22-alpine
+    dir: web
+    waitFor: ['-']
+    entrypoint: sh
+    args:
+      - -ceu
+      - |
+        npm ci
+        npm run typecheck
+        npm test
+
+  # Step 2a: Build and push playmaker-etl image to Artifact Registry
+  - id: build-push-etl
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['test-pipeline', 'test-web']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        TAG="${SHORT_SHA}"
+        [ -n "$$TAG" ] || TAG="${BUILD_ID}"
+        IMAGE="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_ETL_JOB}"
+        docker build -f pipeline/Dockerfile -t "$${IMAGE}:$${TAG}" -t "$${IMAGE}:latest" .
+        docker push "$${IMAGE}:$${TAG}"
+        docker push "$${IMAGE}:latest"
+
+  # Step 2b: Build and push playmaker-web image to Artifact Registry
+  - id: build-push-web
+    name: gcr.io/cloud-builders/docker
+    waitFor: ['test-pipeline', 'test-web']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        TAG="${SHORT_SHA}"
+        [ -n "$$TAG" ] || TAG="${BUILD_ID}"
+        IMAGE="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_WEB_SERVICE}"
+        docker build -f web/Dockerfile -t "$${IMAGE}:$${TAG}" -t "$${IMAGE}:latest" ./web
+        docker push "$${IMAGE}:$${TAG}"
+        docker push "$${IMAGE}:latest"
+
+  # Step 3: Deploy playmaker-etl Cloud Run Job
+  - id: deploy-etl-job
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['build-push-etl']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        TAG="${SHORT_SHA}"
+        [ -n "$$TAG" ] || TAG="${BUILD_ID}"
+        DATA_BUCKET="${_DATA_BUCKET}"
+        [ -n "$$DATA_BUCKET" ] || DATA_BUCKET="${PROJECT_ID}-playmaker-data"
+        ENV_VARS="DATA_SOURCE=gs://$${DATA_BUCKET}/current"
+        if [ -n "${_AS_OF_DATE}" ]; then
+          ENV_VARS="$${ENV_VARS},AS_OF_DATE=${_AS_OF_DATE}"
+        fi
+        gcloud run jobs deploy "${_ETL_JOB}" \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_ETL_JOB}:$${TAG}" \
+          --service-account="${_ETL_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --set-cloudsql-instances="${PROJECT_ID}:${_REGION}:${_CLOUDSQL_INSTANCE}" \
+          --set-secrets="DATABASE_URL=${_DB_SECRET_NAME}:latest" \
+          --set-env-vars="$${ENV_VARS}" \
+          --memory=1Gi \
+          --cpu=1 \
+          --max-retries=1 \
+          --task-timeout=600s
+
+  # Step 4: Deploy playmaker-web Cloud Run Service
+  - id: deploy-web-service
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['build-push-web']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        TAG="${SHORT_SHA}"
+        [ -n "$$TAG" ] || TAG="${BUILD_ID}"
+        AUTH_FLAG="--no-allow-unauthenticated"
+        if [ "${_ALLOW_UNAUTHENTICATED}" = "true" ]; then
+          AUTH_FLAG="--allow-unauthenticated"
+        fi
+        gcloud run deploy "${_WEB_SERVICE}" \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_WEB_SERVICE}:$${TAG}" \
+          --service-account="${_WEB_SA}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --set-cloudsql-instances="${PROJECT_ID}:${_REGION}:${_CLOUDSQL_INSTANCE}" \
+          --set-secrets="DATABASE_URL=${_DB_SECRET_NAME}:latest" \
+          --set-env-vars="FRESHNESS_SLA_HOURS=${_FRESHNESS_SLA_HOURS}" \
+          --min-instances=0 \
+          --max-instances=4 \
+          --memory=512Mi \
+          --cpu=1 \
+          "$${AUTH_FLAG}"
+
+  # Step 5: Post-deploy health probe (logs URL and health status)
+  - id: smoke-check-web
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ['deploy-web-service']
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        SERVICE_URL="$$(gcloud run services describe "${_WEB_SERVICE}" \
+          --project="${PROJECT_ID}" \
+          --region="${_REGION}" \
+          --format='value(status.url)')"
+        echo "Deployed ${_WEB_SERVICE} at $${SERVICE_URL}"
+        if [ "${_ALLOW_UNAUTHENTICATED}" = "true" ]; then
+          HTTP_CODE="$$(curl -sS -o /tmp/health.json -w '%{http_code}' "$${SERVICE_URL}/api/health")"
+          echo "GET /api/health -> HTTP $${HTTP_CODE}: $$(cat /tmp/health.json)"
+          if [ "$$HTTP_CODE" != "200" ] && [ "$$HTTP_CODE" != "503" ]; then
+            echo "Unexpected HTTP status from /api/health: $${HTTP_CODE}" >&2
+            exit 1
+          fi
+        fi
