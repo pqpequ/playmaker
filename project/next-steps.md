@@ -14,10 +14,8 @@ For the immediate feature expansion scope, see [Milestone 2 Plan](./milestone-2.
 ---
 
 ## Production Rollout & Operations (GCP)
-- [ ] Push `main` and `first-useful` tag to remote repository.
-- [ ] Complete GCP bootstrap (`./infra/gcp-setup.sh`) and upload source CSV drops + `corrections/` to Cloud Storage.
-- [ ] Run Cloud Build (`cloudbuild.yaml`) and execute `playmaker-etl` Cloud Run Job to populate Cloud SQL.
-- [ ] Verify live HTTPS URL + `GET /api/health` (`200 OK`) and add the live URL to `README.md`.
+- [x] Provision GCP infrastructure (`./infra/gcp-setup.sh`), upload CSV drops + `corrections/` to Cloud Storage, build/deploy `playmaker-web` & `playmaker-etl`, and add live Cloud Run URL to `README.md`.
+- [ ] Push final commits on `main` and `first-useful` tag to remote repository.
 - [ ] Connect GitHub push-to-`main` Cloud Build trigger and configure Cloud Monitoring alerts (Cloud Run Job failures + `/api/health` HTTP `503` uptime check).
 
 ---

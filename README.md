@@ -8,8 +8,8 @@
 
 | Resource | URL |
 |---|---|
-| **Web Application** | `https://<playmaker-web-url>` *(replace with deployed Cloud Run URL)* |
-| **Health & Freshness Check** | `https://<playmaker-web-url>/api/health` |
+| **Web Application** | https://playmaker-web-898350337262.us-east1.run.app/ |
+| **Health & Freshness Check** | https://playmaker-web-898350337262.us-east1.run.app/api/health |
 
 ---
 
